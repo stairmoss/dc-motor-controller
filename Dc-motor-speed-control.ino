@@ -1,22 +1,26 @@
 // DC Motor Speed Control with L298N Motor Driver & Potentiometer (Arduino Uno)
 //
-// IMPORTANT WIRING NOTES FOR ARDUINO UNO:
-// 1. Potentiometer: Arduino Uno CANNOT read analog voltage on digital pin 10.
-//    Move the potentiometer middle pin (wiper) from D10 to A0!
-//    (Outer pins go to 5V and GND.)
-// 2. ENA (Pin 8): On Arduino Uno, hardware PWM (analogWrite) only works on
-//    pins 3, 5, 6, 9, 10, 11. Pin 9 (ENB) supports smooth speed control,
-//    but Pin 8 (ENA) will only act as ON/OFF unless you move ENA to pin 3, 10, or 11.
+// - Motor always turns (minimum PWM = 90/255 so it never stalls) and speed is
+//   controlled smoothly from slow to full speed with the potentiometer.
+// - ENA on Pin 8 uses 500 Hz software PWM (Uno Pin 8 has no hardware PWM).
+// - ENB on Pin 9 uses hardware PWM.
+// - Potentiometer middle pin MUST be connected to A0 (Uno D10 cannot read analog).
 
 const int IN1 = 4;
 const int IN2 = 5;
 const int IN3 = 6;
 const int IN4 = 7;
 
-const int ENA = 8;   // Move to pin 3 (or 10/11) for smooth PWM speed on Motor A
-const int ENB = 9;   // Pin 9 (~PWM) supports smooth PWM speed on Motor B
+const int ENA = 8;
+const int ENB = 9;
 
-const int POT_PIN = A0; // Connect potentiometer middle pin to A0 (not D10)
+const int POT_PIN = A0; // Connect potentiometer middle pin to A0 (outer pins to 5V & GND)
+
+const int MIN_SPEED = 90; // Minimum PWM (0-255) so motor keeps turning at lowest pot setting
+const unsigned long PWM_PERIOD_US = 2000; // 500 Hz software PWM for ENA (pin 8)
+
+int motorSpeed = MIN_SPEED;
+unsigned long lastReadMs = 0;
 
 void setup() {
   pinMode(IN1, OUTPUT);
@@ -26,7 +30,7 @@ void setup() {
   pinMode(ENA, OUTPUT);
   pinMode(ENB, OUTPUT);
 
-  // Set both motors to spin forward
+  // Set both motors to spin forward at all times
   digitalWrite(IN1, HIGH);
   digitalWrite(IN2, LOW);
   digitalWrite(IN3, HIGH);
@@ -36,21 +40,24 @@ void setup() {
 }
 
 void loop() {
-  // Read potentiometer value (0 to 1023)
-  int potValue = analogRead(POT_PIN);
+  unsigned long nowMs = millis();
+  if (nowMs - lastReadMs >= 100) {
+    lastReadMs = nowMs;
 
-  // Map to PWM speed range (0 to 255)
-  int motorSpeed = map(potValue, 0, 1023, 0, 255);
+    int potValue = analogRead(POT_PIN);
+    motorSpeed = map(potValue, 0, 1023, MIN_SPEED, 255);
 
-  // Apply speed to both motors
-  // (ENB on pin 9 gives smooth PWM; ENA on pin 8 is ON >=128 / OFF <128 unless moved to a ~PWM pin)
-  analogWrite(ENA, motorSpeed);
-  analogWrite(ENB, motorSpeed);
+    // Hardware PWM on ENB (Pin 9)
+    analogWrite(ENB, motorSpeed);
 
-  Serial.print("Pot: ");
-  Serial.print(potValue);
-  Serial.print(" | Speed (0-255): ");
-  Serial.println(motorSpeed);
+    Serial.print("Pot: ");
+    Serial.print(potValue);
+    Serial.print(" | Speed: ");
+    Serial.println(motorSpeed);
+  }
 
-  delay(50);
+  // 500 Hz software PWM on ENA (Pin 8) so Motor A also has smooth speed control
+  unsigned long phase = micros() % PWM_PERIOD_US;
+  unsigned long onTime = (unsigned long)motorSpeed * PWM_PERIOD_US / 255UL;
+  digitalWrite(ENA, (phase < onTime) ? HIGH : LOW);
 }
